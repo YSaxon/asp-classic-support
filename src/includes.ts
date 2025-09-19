@@ -125,7 +125,23 @@ export function getImportedFiles(doc: TextDocument): [string, IncludeFile][] {
     output.appendLine(`Looking for virtual path mapping for: ${raw}`);
     if (!myVirtualPath) {
       output.appendLine(`No virtual path mapping found for: ${raw}, skipping`);
-      // IMPORTANT: do NOT return; just skip this match
+
+			//try to resolve relative to webroot if set
+			if (webrootPath) {
+				const resolvedNoExt = pathns.resolve(webrootPath, raw);
+				output.appendLine(`Trying to resolve relative to webroot: ${resolvedNoExt}`);
+				const existing = resolveExistingFile(resolvedNoExt);
+				if (existing) {
+					output.appendLine(`Virtual file exists at: ${existing}, creating IncludeFile`);
+					localIncludes.push([`Import Statement ${raw}`, new IncludeFile(existing)]);
+					processedMatches.push(key);
+					output.appendLine(`Added virtual include to processed matches: ${key}`);
+				} else {
+					output.appendLine(`No virtual file found at ${resolvedNoExt} (or .vbs/.asp/.pay)`);
+				}
+			}
+
+			// IMPORTANT: do NOT return; just skip this match
       continue;
     }
 
