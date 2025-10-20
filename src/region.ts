@@ -1,5 +1,5 @@
 import { Position, Range, TextDocument } from "vscode";
-import { ASP_BRACKETS } from "./patterns";
+import { ASP_BRACKETS, SERVER_SCRIPT_BLOCK } from "./patterns";
 import { AspRegion } from "./types";
 
 export function replaceCharacter(origString: string, replaceChar: string, index: number) {
@@ -47,6 +47,7 @@ export function getAspRegions(doc: TextDocument): AspRegion[] {
 
 		let match: RegExpExecArray;
 
+		// First, find all <% %> brackets
 		while (match = ASP_BRACKETS.exec(text)) {
 
 			// Bracket start
@@ -65,6 +66,7 @@ export function getAspRegions(doc: TextDocument): AspRegion[] {
 
 		const aspRegions: AspRegion[] = [];
 
+		// Pair up opening <% with closing %>
 		brackets.forEach(element => {
 
 			if(index + 1 < max) {
@@ -83,6 +85,40 @@ export function getAspRegions(doc: TextDocument): AspRegion[] {
 
 			index += 2;
 		});
+
+		// Also find server-side script blocks: <script runat="server">...</script>
+		const scriptPattern = new RegExp(SERVER_SCRIPT_BLOCK.source, 'gi');
+		while (match = scriptPattern.exec(text)) {
+			const fullMatchStart = match.index;
+			const fullMatchEnd = match.index + match[0].length;
+
+			// Find where the actual content starts (after the opening tag)
+			const openingTagMatch = match[0].match(/<script[^>]*>/i);
+			if (openingTagMatch) {
+				const contentStart = fullMatchStart + openingTagMatch[0].length;
+				const contentEnd = fullMatchEnd - '</script>'.length;
+
+				const openingBracket = new Range(
+					doc.positionAt(fullMatchStart),
+					doc.positionAt(contentStart)
+				);
+				const codeBlock = new Range(
+					doc.positionAt(contentStart),
+					doc.positionAt(contentEnd)
+				);
+				const closingBracket = new Range(
+					doc.positionAt(contentEnd),
+					doc.positionAt(fullMatchEnd)
+				);
+
+				aspRegions.push({
+					openingBracket,
+					codeBlock,
+					closingBracket,
+					language: match[1]?.toLowerCase() // 'javascript' or 'vbscript'
+				});
+			}
+		}
 
 		return aspRegions;
 }

@@ -139,15 +139,34 @@ async function getSymbolsForDocument(doc: TextDocument, collection: Set<AspSymbo
       }
     }
 
+    // Determine if this line is in a JavaScript region
+    let isJavaScriptRegion = false;
+    for (const region of aspRegions) {
+      if (region.codeBlock.contains(line.range.start) && region.language === 'javascript') {
+        isJavaScriptRegion = true;
+        break;
+      }
+    }
+
     // Don't provide symbols for blank or commented lines
-    if (line.text.charAt(line.firstNonWhitespaceCharacterIndex) === "'") {
+    // For JavaScript, skip // and /* comments
+    if (isJavaScriptRegion) {
+      const trimmed = line.text.trim();
+      if (trimmed.startsWith('//') || trimmed.startsWith('/*') || trimmed.startsWith('*')) {
+        continue;
+      }
+    } else if (line.text.charAt(line.firstNonWhitespaceCharacterIndex) === "'") {
+      // VBScript comment
       continue;
     }
 
-    const lineTextWithoutComment = (/^([^'\n\r]*).*$/m).exec(cleanLineText);
+    const lineTextWithoutComment = isJavaScriptRegion
+      ? (/^([^\/\/]*).*$/m).exec(cleanLineText) // Remove JS comments
+      : (/^([^'\n\r]*).*$/m).exec(cleanLineText); // Remove VBS comments
+
 		const isBuiltIn = fileName === '__objects.asp' || fileName === '__functions.asp';
 
-    for (const lineText of lineTextWithoutComment[1].split(":")) {
+    for (const lineText of lineTextWithoutComment[1].split(isJavaScriptRegion ? ";" : ":")) {
 
       let name: string;
 			let aspSymbol: AspSymbol = {
@@ -160,7 +179,48 @@ async function getSymbolsForDocument(doc: TextDocument, collection: Set<AspSymbo
 
 			aspSymbol.sourceFile = fileName;
 
-      let matches: RegExpMatchArray | null = [];
+      let matches: RegExpMatchArray | null = null;
+
+      // Parse JavaScript symbols
+      if (isJavaScriptRegion) {
+        // Match JavaScript function declarations
+        if ((matches = PATTERNS.JS_FUNCTION.exec(lineText)) !== null) {
+          name = matches[2]; // Function name
+          aspSymbol.definition = `function ${name}`;
+          aspSymbol.symbol = new DocumentSymbol(name, null, SymbolKind.Function, line.range, line.range);
+
+          // Add parameters if they exist
+          if (showParameterSymbols && matches[3]) {
+            aspSymbol.parameters = [];
+            const params = matches[3].split(',').map(p => p.trim()).filter(p => p);
+
+            params.forEach(param => {
+              const symbol = new DocumentSymbol(param, null, SymbolKind.Variable, line.range, line.range);
+              aspSymbol.symbol.children.push(symbol);
+
+              const parameterSymbol: AspSymbol = {
+                symbol: symbol,
+                parentName: aspSymbol.symbol.name,
+                isTopLevel: false,
+                sourceFile: fileName,
+                sourceFilePath: doc.fileName,
+                definition: `(parameter) ${symbol.name}`,
+                isBuiltIn: isBuiltIn
+              };
+
+              aspSymbol.parameters.push(symbol);
+              collection.add(parameterSymbol);
+            });
+          }
+        }
+        // Match JavaScript variable declarations
+        else if (showVariableSymbols && (matches = PATTERNS.JS_VARIABLE.exec(lineText)) !== null) {
+          name = matches[2]; // Variable name
+          aspSymbol.definition = `${matches[1]} ${name}`;
+          aspSymbol.symbol = new DocumentSymbol(name, null, SymbolKind.Variable, line.range, line.range);
+        }
+      } else {
+        // VBScript parsing (existing code)
 
       if ((matches = CLASS.exec(lineText)) !== null) {
 
@@ -286,6 +346,7 @@ async function getSymbolsForDocument(doc: TextDocument, collection: Set<AspSymbo
           }
         }
       }
+      } // End of VBScript parsing else block
 
 			// If we have a symbol, let's add it to our collection
       if (aspSymbol && aspSymbol.symbol) {
@@ -364,7 +425,7 @@ export function getDocsForLine(doc: TextDocument, line: TextLine): AspDocumentat
 		comment += `${sortedLine.text.replace(/^\s*'+/, '')}  \n`;
 	}
 
-	let matches: RegExpMatchArray | null = [];
+	let matches: RegExpMatchArray | null = null;
 
 	// Initialize documentation with the raw comment text in case we have no "real" matches below (e.g. we have just a plain comment and not ''' summary)
 	const documentation: AspDocumentation = { rawSummary: comment };

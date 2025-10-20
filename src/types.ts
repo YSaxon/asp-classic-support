@@ -39,6 +39,8 @@ export interface AspRegion {
 	openingBracket: Range;
 	codeBlock: Range;
 	closingBracket: Range;
+	/** Language of the code block: 'vbscript' (default), 'javascript', etc. */
+	language?: string;
 }
 
 export interface VirtualPath {

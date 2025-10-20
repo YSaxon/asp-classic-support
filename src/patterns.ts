@@ -6,32 +6,32 @@ import { AspRegion } from "./types";
 
 /**
  * Matches a Function
- * 
+ *
  * 1. Comment
  * 2. Definition
  * 3. Function/Sub
  * 4. Signature def
  * 5. Name
  * 6. Params
- * 
+ *
  * [Link](https://regex101.com/r/vQ4rYJ/1)
  */
 export const FUNCTION = /((?:^[\t ]*'+.*$(?:\r\n|\n))*)^[\t ]*((?:(?:Public|Private)[\t ]+)?(Function|Sub)[\t ]+((\[?[a-z]\w*\]?)[\t ]*(?:\((.*)\))?))/img;
 
 /**
  * Matches a Class
- * 
+ *
  * 1. Comment
  * 2. Definition
  * 3. Name
- * 
+ *
  * [Link](https://regex101.com/r/j2BtJ6/1)
  */
 export const CLASS = /((?:^[\t ]*'+.*$(?:\r\n|\n))*)^[\t ]*((?:(?:Public|Private)[\t ]+)?Class[\t ]+(\[?[a-z]\w*\]?))/img;
 
 /**
  * Matches a Property
- * 
+ *
  * 1. Comment
  * 2. Definition
  * 3. Get/Let/Set
@@ -42,7 +42,7 @@ export const PROP = /((?:^[\t ]*'+.*$(?:\r\n|\n))*)^[\t ]*((?:Public[\t ]+(?:Def
 
 /**
  * Matches a Variable Declaration
- * 
+ *
  * 1. Type
  * 2. Name (cs)
  */
@@ -53,7 +53,7 @@ export const VAR_COMPLS = /^[\t ]*(Dim|Const|((Private|Public)[\t ]+)?(Function|
 
 /**
  * Matches a Definition
- * 
+ *
  * 1. Comment
  * 2. Definition
  * 3. Name
@@ -74,19 +74,19 @@ export function DEFVAR(input: string, word: string): RegExpExecArray {
 
 /**
  * Matches a comment summary.
- * 
+ *
  * 1. Summary text
- * 
+ *
  * [View](https://regex101.com/r/IIfp1I/1)
  */
 export const COMMENT_SUMMARY = /(?:\s*<summary>\s*)([^<]*)(?:<\/summary>)?/img
 
 /**
  * Matches 1 or more parameter summaries
- * 
+ *
  * 1. Parameter name
  * 2. Summary text
- * 
+ *
  * [View](https://regex101.com/r/CMza61/1)
  */
 export const PARAM_SUMMARIES = /(?:\s*<param name=["'](\w+)["'].*?>\s*)([^<]*)(?:<\/param>)?/img
@@ -105,12 +105,39 @@ export const COLOR = /\b(vbBlack|vbBlue|vbCyan|vbGreen|vbMagenta|vbRed|vbWhite|v
 
 /** Find opening and closing brackets for ASP code
  * 1) Opening tag
- * 2) Closing tag 
+ * 2) Closing tag
  */
 export const ASP_BRACKETS = /(<%=|<%|%>)/g;
 
+/**
+ * Matches server-side script blocks: <script runat="server" language="javascript">...</script>
+ * Groups:
+ * 1. Opening tag
+ * 2. Language attribute value (javascript|vbscript)
+ * 3. Content between tags
+ * 4. Closing tag
+ */
+export const SERVER_SCRIPT_BLOCK = /<script\s+[^>]*runat\s*=\s*(?:"|')?server(?:"|')?[^>]*language\s*=\s*(?:"|')?(javascript|vbscript)(?:"|')?[^>]*>([\s\S]*?)<\/script>/gi;
+
+/**
+ * Matches JavaScript function declarations
+ * Groups:
+ * 1. Function keyword
+ * 2. Function name
+ * 3. Parameters
+ */
+export const JS_FUNCTION = /\b(function)\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(([^)]*)\)/g;
+
+/**
+ * Matches JavaScript variable declarations (var, let, const)
+ * Groups:
+ * 1. Declaration keyword
+ * 2. Variable name
+ */
+export const JS_VARIABLE = /\b(var|let|const)\s+([a-zA-Z_$][a-zA-Z0-9_$]*)/g;
+
 /** Matches lines which can be thrown away in informal doc comments like:
- * 
- * '********** 
+ *
+ * '**********
  */
 export const DOC_SEPARATOR = /['\*\s-]+$/
