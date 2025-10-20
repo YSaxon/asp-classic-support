@@ -1,5 +1,6 @@
 /* eslint-disable complexity */
 /* eslint-disable max-statements */
+import * as vscode from "vscode";
 import { languages, SymbolKind, DocumentSymbol, Range, workspace, TextDocument, Position, TextLine } from "vscode";
 import * as PATTERNS from "./patterns";
 import * as path from "path";
@@ -48,19 +49,40 @@ const CLASS = RegExp(PATTERNS.CLASS.source, "i");
 const PROP = RegExp(PATTERNS.PROP.source, "i");
 
 const docSymbols = new Map <string, Set<AspSymbol>>();
+const docsScanned = new Set<string>();
 export const currentDocSymbols = (docFileName: string) => docSymbols.has(docFileName) ?
 	docSymbols.get(docFileName) :
 	new Set<AspSymbol>();
 
 /** Gets all DocumentSymbols for the given document. */
-function getSymbolsForDocument(doc: TextDocument, collection: Set<AspSymbol>): DocumentSymbol[] {
+async function getSymbolsForDocument(doc: TextDocument, collection: Set<AspSymbol>): Promise<DocumentSymbol[]> {
 
+	output.appendLine(`getSymbolsForDocument: ${doc.uri.fsPath}`);
+	// docsScanned.add(doc.uri.fsPath);
   /** The final list of symbols parsed from this document */
   const result: DocumentSymbol[] = [];
 
   const varList: string[] = [];
 
   const blocks: AspSymbol[] = [];
+
+	if (doc.languageId != "asp") {
+		const symbols = await vscode.commands.executeCommand<vscode.DocumentSymbol[]>('vscode.executeDocumentSymbolProvider', doc.uri);
+		if(symbols) {
+			for(const symbol of symbols) {
+				collection.add({
+					symbol: symbol,
+					isTopLevel: true,
+					sourceFile: path.basename(doc.fileName),
+					sourceFilePath: doc.fileName,
+					isBuiltIn: false
+				});
+			}
+			return symbols;
+		}
+	}
+
+	// Get all ASP regions in this document
 
   const aspRegions = getAspRegions(doc);
 
@@ -370,7 +392,7 @@ export function getDocsForLine(doc: TextDocument, line: TextLine): AspDocumentat
 }
 
 async function provideDocumentSymbols(doc: TextDocument): Promise<DocumentSymbol[]> {
-
+output.appendLine(`provideDocumentSymbols: ${doc.uri.fsPath}`);
 	try {
 		// Get built-in symbols only once
 		if (builtInSymbols.size <= 0) {
@@ -379,7 +401,7 @@ async function provideDocumentSymbols(doc: TextDocument): Promise<DocumentSymbol
 				var includedDoc = await workspace.openTextDocument(includedFile[1].Uri);
 
 				// This will place the symbols in builtInSymbols
-				getSymbolsForDocument(includedDoc, builtInSymbols);
+				await getSymbolsForDocument(includedDoc, builtInSymbols);
 			}
 		}
 
@@ -390,9 +412,10 @@ async function provideDocumentSymbols(doc: TextDocument): Promise<DocumentSymbol
 
 		// Clear out the current doc symbols to reload them
 		currentDocSymbols(doc.fileName).clear();
-		
+		docsScanned.delete(doc.uri.fsPath);
+
 		// Get the local doc symbols
-		const localSymbols = getSymbolsForDocument(doc, currentDocSymbols(doc.fileName));
+		const localSymbols = await getSymbolsForDocument(doc, currentDocSymbols(doc.fileName));
 
 		// Get the doc symbols of includes
 		await provideDocumentSymbolsForIncludes(doc, currentDocSymbols(doc.fileName));
@@ -405,23 +428,39 @@ async function provideDocumentSymbols(doc: TextDocument): Promise<DocumentSymbol
 	}
 }
 
-async function provideDocumentSymbolsForIncludes(doc: TextDocument, currentDocSymbols: Set<AspSymbol>) {
+async function provideDocumentSymbolsForIncludes(doc: TextDocument, currentDocSymbols: Set<AspSymbol>, recursionDepth = 0): Promise<void> {
+	output.appendLine(`provideDocumentSymbolsForIncludes: ${doc.uri.fsPath} (recursion depth: ${recursionDepth})`);
 	const localIncludes = getImportedFiles(doc);
 
+
 	for(const includedFile of localIncludes) {
+
+		if (!includedFile[1].found) {
+			output.appendLine(`Included file not found: ${includedFile[1].Uri.fsPath}`);
+			continue;
+		}
+
 		var includedDoc = await workspace.openTextDocument(includedFile[1].Uri);
+
+		// output.appendLine(`Loading symbols for included file: ${includedFile[1].Uri.fsPath}`);
 
 		if (documentSymbolsAlreadyLoaded(includedDoc, currentDocSymbols)) continue;
 
-		getSymbolsForDocument(includedDoc, currentDocSymbols);
+		// output.appendLine(`Getting symbols for included file: ${includedFile[1].Uri.fsPath}`);
+
+		await getSymbolsForDocument(includedDoc, currentDocSymbols);
+
+		// output.appendLine(`Symbols loaded for included file: ${includedFile[1].Uri.fsPath}`);
 
 		// Recursive so nested includes are registered as well
-		await provideDocumentSymbolsForIncludes(includedDoc, currentDocSymbols);
+		await provideDocumentSymbolsForIncludes(includedDoc, currentDocSymbols, recursionDepth + 1);
 	}
 }
 
 // Just as a fail-safe to prevent an infinite loop in case includes are referencing to each other
 function documentSymbolsAlreadyLoaded(doc: TextDocument, currentDocSymbols: Set<AspSymbol>) {
+
+	// return docsScanned.has(doc.uri.fsPath) ? true : docsScanned.add(doc.uri.fsPath);
 	for(const aspSymbol of currentDocSymbols.values()) {
 		if (aspSymbol.sourceFilePath === doc.uri.fsPath) {
 			return true;
@@ -429,6 +468,7 @@ function documentSymbolsAlreadyLoaded(doc: TextDocument, currentDocSymbols: Set<
 	}
 
 	return false;
+
 }
 
 export function getSymbolAtPosition(doc: TextDocument, position: Position): AspSymbol {

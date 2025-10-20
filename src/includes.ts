@@ -4,36 +4,31 @@ import * as fs from "fs";
 import { virtualPathMappings, webrootPath, output } from "./extension";
 
 export class IncludeFile {
-  Content = "";
-  Uri: Uri;
+  public Content = "";
+  public Uri: Uri;
+  public found: boolean = false; // Add this new property
 
   constructor(inputPath: string) {
     output.appendLine(`IncludeFile constructor called with path: ${inputPath}`);
     let path2 = inputPath;
 
-    // Resolve relative to workspace root if available, otherwise to CWD
     if (!pathns.isAbsolute(path2)) {
       const base =
         workspace.workspaceFolders?.[0]?.uri.fsPath ?? process.cwd();
-      output.appendLine(`Path is relative, resolving from base: ${base}`);
       path2 = pathns.resolve(base, path2);
-      output.appendLine(`Resolved absolute path: ${path2}`);
     }
 
     this.Uri = Uri.file(path2);
-    output.appendLine(`Created Uri: ${this.Uri.fsPath}`);
 
     try {
       const st = fs.statSync(path2);
       if (st.isFile()) {
-        output.appendLine(`File exists and is a file, reading content`);
         this.Content = fs.readFileSync(path2, "utf8");
-        output.appendLine(`Content read successfully, length: ${this.Content.length}`);
-      } else {
-        output.appendLine(`Path exists but is not a file: ${path2}`);
+        this.found = true; // Set the flag to true on success
+        output.appendLine(`File found and read successfully: ${path2}`);
       }
     } catch {
-      output.appendLine(`File does not exist or cannot stat: ${path2}`);
+      output.appendLine(`File does not exist or cannot be read: ${path2}`);
     }
   }
 }
@@ -42,39 +37,39 @@ export const includes = new Map<string, IncludeFile>();
 
 /** Matches `<!-- #include file="myfile.asp" -->` */
 export const includePattern = /<!--\s*#include\s*file="(.*?)"\s*-->/ig;
+/** Matches `<!-- #include virtual="/includes/myfile.asp" -->` */
 export const virtualInclude = /<!--\s*#include\s*virtual="(.*?)"\s*-->/ig;
+/** Matches `<script runat="server" src="myfile.js">` */
+export const serverScriptInclude = /<script\s+[^>]*runat=(?:"|')?server(?:"|')?[^>]*src=(?:"|')(.*?)(?:"|')[^>]*>/ig;
 
 function resolveExistingFile(basePathNoExt: string): string | null {
-  // Try exact
   try {
     if (fs.statSync(basePathNoExt).isFile()) return basePathNoExt;
   } catch {}
-
-  // Try .vbs
   try {
-    const v = `${basePathNoExt}.vbs`;
-    if (fs.statSync(v).isFile()) return v;
-  } catch {}
-
-  // Optionally: try .asp / .pay fallbacks if relevant to your stack:
-  try {
-    const a = `${basePathNoExt}.asp`;
-    if (fs.statSync(a).isFile()) return a;
+    const jsPath = `${basePathNoExt}.js`;
+    if (fs.statSync(jsPath).isFile()) return jsPath;
   } catch {}
   try {
-    const p = `${basePathNoExt}.pay`;
-    if (fs.statSync(p).isFile()) return p;
+    const vbsPath = `${basePathNoExt}.vbs`;
+    if (fs.statSync(vbsPath).isFile()) return vbsPath;
+  } catch {}
+  try {
+    const aspPath = `${basePathNoExt}.asp`;
+    if (fs.statSync(aspPath).isFile()) return aspPath;
+  } catch {}
+  try {
+    const payPath = `${basePathNoExt}.pay`;
+    if (fs.statSync(payPath).isFile()) return payPath;
   } catch {}
 
   return null;
 }
 
-/** Gets any included files in the given document. */
 export function getImportedFiles(doc: TextDocument): [string, IncludeFile][] {
-  output.appendLine(`Checking imports for ${doc.fileName}`);
+  output.appendLine(`Checking all imports for ${doc.fileName}`);
   const localIncludes: [string, IncludeFile][] = [];
   const processedMatches: string[] = [];
-
   const text = doc.getText();
   let match: RegExpExecArray | null;
 
@@ -82,98 +77,93 @@ export function getImportedFiles(doc: TextDocument): [string, IncludeFile][] {
   while ((match = includePattern.exec(text)) !== null) {
     const raw = match[1];
     const key = raw.toLowerCase();
-    output.appendLine(`Found #include file match: ${raw}`);
+    if (processedMatches.includes(key)) continue;
 
-    if (processedMatches.indexOf(key) !== -1) {
-      output.appendLine(`Match already processed, skipping: ${raw}`);
-      continue;
-    }
-
+    output.appendLine(`Found #include file: ${raw}`);
     const currentDirectory = pathns.dirname(doc.fileName);
     const resolvedNoExt = pathns.resolve(currentDirectory, raw);
-    output.appendLine(`Resolved path: ${resolvedNoExt}`);
-
     const existing = resolveExistingFile(resolvedNoExt);
+
     if (existing) {
-      output.appendLine(`File exists at: ${existing}, creating IncludeFile`);
       localIncludes.push([`Import Statement ${raw}`, new IncludeFile(existing)]);
     } else {
-      output.appendLine(`No file found at ${resolvedNoExt} (or .vbs/.asp/.pay)`);
+      // FIX: Create a placeholder for the missing file to prevent crashes
+      output.appendLine(`File not found, creating empty placeholder for: ${raw}`);
+      localIncludes.push([`Import Statement ${raw}`, new IncludeFile(resolvedNoExt)]);
     }
-
     processedMatches.push(key);
-    output.appendLine(`Added to processed matches: ${key}`);
-  }
+}
 
   // 2) #include virtual="…"
   while ((match = virtualInclude.exec(text)) !== null) {
     const raw = match[1];
     const key = raw.toLowerCase();
-    output.appendLine(`Found #include virtual match: ${raw}`);
+    if (processedMatches.includes(key)) continue;
 
-    if (processedMatches.indexOf(key) !== -1) {
-      output.appendLine(`Virtual match already processed, skipping: ${raw}`);
-      continue;
+    output.appendLine(`Found #include virtual: ${raw}`);
+    let resolvedNoExt: string | undefined;
+    const override = virtualPathMappings.find(m => key.startsWith(m.virtualPath.toLowerCase()));
+
+    if (override) {
+      const remainingPath = raw.substring(override.virtualPath.length);
+      resolvedNoExt = pathns.resolve(override.physicalPath, remainingPath);
+    } else if (webrootPath) {
+      const relativePath = raw.startsWith('/') ? raw.substring(1) : raw;
+      resolvedNoExt = pathns.resolve(webrootPath, relativePath);
     }
 
-    output.appendLine(`Processing virtual include: ${raw}`);
-    // Find the first mapping where raw begins with the virtual prefix
-    const myVirtualPath = virtualPathMappings.find(v =>
-      key.startsWith(v.virtualPath.toLowerCase())
-    );
-
-    output.appendLine(`Looking for virtual path mapping for: ${raw}`);
-    if (!myVirtualPath) {
-      output.appendLine(`No virtual path mapping found for: ${raw}, skipping`);
-
-			//try to resolve relative to webroot if set
-			if (webrootPath) {
-				const resolvedNoExt = pathns.resolve(webrootPath, raw);
-				output.appendLine(`Trying to resolve relative to webroot: ${resolvedNoExt}`);
-				const existing = resolveExistingFile(resolvedNoExt);
-				if (existing) {
-					output.appendLine(`Virtual file exists at: ${existing}, creating IncludeFile`);
-					localIncludes.push([`Import Statement ${raw}`, new IncludeFile(existing)]);
-					processedMatches.push(key);
-					output.appendLine(`Added virtual include to processed matches: ${key}`);
-				} else {
-					output.appendLine(`No virtual file found at ${resolvedNoExt} (or .vbs/.asp/.pay)`);
-				}
-			}
-
-			// IMPORTANT: do NOT return; just skip this match
-      continue;
+    if (resolvedNoExt) {
+      const existing = resolveExistingFile(resolvedNoExt);
+      if (existing) {
+        localIncludes.push([`Import Statement ${raw}`, new IncludeFile(existing)]);
+      } else {
+        // FIX: Create a placeholder for the missing file to prevent crashes
+        output.appendLine(`File not found, creating empty placeholder for: ${raw}`);
+        localIncludes.push([`Import Statement ${raw}`, new IncludeFile(resolvedNoExt)]);
+      }
     }
-
-    // Replace prefix and normalize to absolute
-    const replaced = raw.replace(
-      myVirtualPath.virtualPath,
-      myVirtualPath.physicalPath
-    );
-    const base =
-      pathns.isAbsolute(myVirtualPath.physicalPath)
-        ? undefined
-        : workspace.workspaceFolders?.[0]?.uri.fsPath ?? process.cwd();
-    const resolvedNoExt = base
-      ? pathns.resolve(base, replaced)
-      : pathns.resolve(replaced);
-
-    output.appendLine(`Resolved virtual path candidate: ${resolvedNoExt}`);
-
-    const existing = resolveExistingFile(resolvedNoExt);
-    if (existing) {
-      output.appendLine(`Virtual file exists at: ${existing}, creating IncludeFile`);
-      localIncludes.push([`Import Statement ${raw}`, new IncludeFile(existing)]);
-    } else {
-      output.appendLine(
-        `No virtual file found at ${resolvedNoExt} (or .vbs/.asp/.pay)`
-      );
-    }
-
     processedMatches.push(key);
-    output.appendLine(`Added virtual include to processed matches: ${key}`);
+  }
+
+  // 3) <script runat="server" src="…">
+  while ((match = serverScriptInclude.exec(text)) !== null) {
+    const raw = match[1];
+    const key = raw.toLowerCase();
+    if (processedMatches.includes(key)) continue;
+
+    output.appendLine(`Found server-side JS include: ${raw}`);
+    let resolvedNoExt: string | undefined;
+
+    if (raw.startsWith('/')) {
+      const override = virtualPathMappings.find(m => key.startsWith(m.virtualPath.toLowerCase()));
+      if (override) {
+        const remainingPath = raw.substring(override.virtualPath.length);
+        resolvedNoExt = pathns.resolve(override.physicalPath, remainingPath);
+      } else if (webrootPath) {
+        const relativePath = raw.substring(1);
+        resolvedNoExt = pathns.resolve(webrootPath, relativePath);
+      }
+    } else {
+      const currentDirectory = pathns.dirname(doc.fileName);
+      resolvedNoExt = pathns.resolve(currentDirectory, raw);
+    }
+
+    if (resolvedNoExt) {
+      const existing = resolveExistingFile(resolvedNoExt);
+      if (existing) {
+        localIncludes.push([`Server Script ${raw}`, new IncludeFile(existing)]);
+      } else {
+        // FIX: Create a placeholder for the missing file to prevent crashes
+        output.appendLine(`File not found, creating empty placeholder for: ${raw}`);
+        localIncludes.push([`Server Script ${raw}`, new IncludeFile(resolvedNoExt)]);
+      }
+    }
+    processedMatches.push(key);
   }
 
   output.appendLine(`Finished processing imports, found ${localIncludes.length} includes`);
   return localIncludes;
 }
+
+// Export the helper so other providers can reuse it for resolving paths
+export { resolveExistingFile };

@@ -6,6 +6,7 @@ import symbolsProvider from "./symbols";
 import signatureProvider from "./signature";
 import definitionProvider from "./definition";
 import colorProvider from "./colorprovider";
+import includeLinksProvider from "./includeLinks";
 import { IncludeFile, includes } from "./includes";
 import { AspSymbol, VirtualPath } from "./types";
 import { addRegionHighlights } from "./highlight";
@@ -121,6 +122,8 @@ export async function activate(context: ExtensionContext): Promise<void> {
       signatureProvider,
       definitionProvider,
       colorProvider
+      ,
+      includeLinksProvider
     );
 
     output.appendLine("Extension activated successfully.");
