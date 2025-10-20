@@ -2,11 +2,11 @@
 	"name": "asp-classic-support-improved",
 	"displayName": "ASP Classic Support (with improved code navigation)",
 	"description": "Includes syntax highlighting, intellisense, and improved code navigation for VBScript and JavaScript inside Active Server Pages (ASP) files.",
-	"version": "0.7.1",
+	"version": "0.7.2",
 	"publisher": "ysaxon",
 	"icon": "assets/logo.png",
 	"engines": {
-		"vscode": "^1.105.0"
+		"vscode": "^1.43.0"
 	},
 	"categories": [
 		"Programming Languages",
@@ -25,6 +25,9 @@
 	},
 	"license": "MIT",
 	"main": "./dist/extension",
+	"activationEvents": [
+		"onLanguage:asp"
+	],
 	"repository": {
 		"type": "git",
 		"url": "https://github.com/YSaxon/asp-classic-support.git"
@@ -139,7 +142,7 @@
 		"@types/chai": "^5.2.2",
 		"@types/mocha": "^10.0.10",
 		"@types/node": "^24.9.0",
-		"@types/vscode": "~1.105.0",
+		"@types/vscode": "^1.43.0",
 		"@typescript-eslint/eslint-plugin": "^8.46.1",
 		"@typescript-eslint/parser": "^8.46.1",
 		"cpy-cli": "^6.0.0",

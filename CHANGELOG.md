@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
+## [0.7.2] - 2025-10-20
+
+- Lowered minimum VS Code version requirement from ^1.105.0 to ^1.43.0 for broader compatibility (supports VS Code from April 2020 onwards).
+
 ## [0.7.1] - 2025-10-20
 
 - Very minor fixes to package.json metadata.
