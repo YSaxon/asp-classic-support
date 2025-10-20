@@ -2,6 +2,7 @@ import { TextDocument, Uri, workspace } from "vscode";
 import * as pathns from "path";
 import * as fs from "fs";
 import { virtualPathMappings, webrootPath, output } from "./extension";
+import { getAspFileExtensions } from "./fileAssociations";
 
 export class IncludeFile {
   public Content = "";
@@ -42,26 +43,31 @@ export const virtualInclude = /<!--\s*#include\s*virtual="(.*?)"\s*-->/ig;
 /** Matches `<script runat="server" src="myfile.js">` */
 export const serverScriptInclude = /<script\s+[^>]*runat=(?:"|')?server(?:"|')?[^>]*src=(?:"|')(.*?)(?:"|')[^>]*>/ig;
 
-function resolveExistingFile(basePathNoExt: string): string | null {
+export function resolveExistingFile(basePathNoExt: string): string | null {
+  // First try the path as-is (might already have an extension)
   try {
     if (fs.statSync(basePathNoExt).isFile()) return basePathNoExt;
   } catch {}
-  try {
-    const jsPath = `${basePathNoExt}.js`;
-    if (fs.statSync(jsPath).isFile()) return jsPath;
-  } catch {}
-  try {
-    const vbsPath = `${basePathNoExt}.vbs`;
-    if (fs.statSync(vbsPath).isFile()) return vbsPath;
-  } catch {}
-  try {
-    const aspPath = `${basePathNoExt}.asp`;
-    if (fs.statSync(aspPath).isFile()) return aspPath;
-  } catch {}
-  try {
-    const payPath = `${basePathNoExt}.pay`;
-    if (fs.statSync(payPath).isFile()) return payPath;
-  } catch {}
+
+  // Get all ASP-related file extensions (including custom ones from files.associations)
+  const aspExtensions = getAspFileExtensions();
+
+  // Try common script extensions first
+  const commonExtensions = [".js", ".vbs"];
+  for (const ext of commonExtensions) {
+    try {
+      const filePath = `${basePathNoExt}${ext}`;
+      if (fs.statSync(filePath).isFile()) return filePath;
+    } catch {}
+  }
+
+  // Then try all ASP extensions (including .asp, .customext, etc.)
+  for (const ext of aspExtensions) {
+    try {
+      const filePath = `${basePathNoExt}${ext}`;
+      if (fs.statSync(filePath).isFile()) return filePath;
+    } catch {}
+  }
 
   return null;
 }
@@ -164,6 +170,3 @@ export function getImportedFiles(doc: TextDocument): [string, IncludeFile][] {
   output.appendLine(`Finished processing imports, found ${localIncludes.length} includes`);
   return localIncludes;
 }
-
-// Export the helper so other providers can reuse it for resolving paths
-export { resolveExistingFile };
