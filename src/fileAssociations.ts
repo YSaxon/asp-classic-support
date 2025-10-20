@@ -24,7 +24,7 @@ export function getAspFileExtensions(): string[] {
 		.filter((ext): ext is string => ext !== null);
 
 	// Combine and deduplicate
-	return [...new Set([...defaultExtensions, ...customextExtensions])];
+	return [...new Set([...defaultExtensions, ...customExtensions])];
 }
 
 /**
