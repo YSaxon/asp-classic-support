@@ -2,7 +2,7 @@
 	"name": "asp-classic-support-improved",
 	"displayName": "ASP Classic Support (with improved code navigation)",
 	"description": "Includes syntax highlighting, intellisense, and improved code navigation for VBScript and JavaScript inside Active Server Pages (ASP) files.",
-	"version": "0.7.0",
+	"version": "0.7.1",
 	"publisher": "ysaxon",
 	"icon": "assets/logo.png",
 	"engines": {
