@@ -47,3 +47,13 @@ export interface VirtualPath {
 	virtualPath: string;
 	physicalPath: string;
 }
+
+/** Tracks the inferred type of a variable based on assignment */
+export interface VariableTypeInfo {
+	/** Variable name (e.g., 'g_apiRequest') */
+	variableName: string;
+	/** Inferred class name (e.g., 'apiRequest') */
+	className: string;
+	/** File where the assignment was found */
+	sourceFile: string;
+}

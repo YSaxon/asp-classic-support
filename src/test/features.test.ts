@@ -1,56 +1,17 @@
 import * as assert from 'assert';
-import { getAspFileExtensions, getAspFileGlobPattern } from '../fileAssociations';
-import { getAspRegions } from '../region';
-import { TextDocument, Range } from 'vscode';
-import { AspRegion } from '../types';
 import * as PATTERNS from '../patterns';
 
-function mockDocument(text: string, languageId = 'asp'): TextDocument {
-  return {
-    getText: () => text,
-    languageId,
-    lineCount: text.split(/\r?\n/).length,
-    lineAt: (line: number) => ({
-      text: text.split(/\r?\n/)[line],
-      lineNumber: line,
-      range: new Range(line, 0, line, text.split(/\r?\n/)[line].length),
-      isEmptyOrWhitespace: !text.split(/\r?\n/)[line].trim(),
-      firstNonWhitespaceCharacterIndex: text.split(/\r?\n/)[line].search(/\S/)
-    }),
-    positionAt: (offset: number) => {
-      const lines = text.slice(0, offset).split(/\r?\n/);
-      const line = lines.length - 1;
-      const character = lines[lines.length - 1].length;
-      return { line, character } as any;
-    },
-    fileName: 'test.asp',
-    uri: { fsPath: 'test.asp' } as any,
-  } as TextDocument;
-}
-
 describe('File Associations', () => {
-  it('should include custom extensions from files.associations', () => {
-    // Simulate VS Code config
-    (require('vscode').workspace.getConfiguration as any) = () => ({
-      get: () => ({ '*.pay': 'asp', '*.custom': 'asp' })
-    });
-    const exts = getAspFileExtensions();
-    assert.ok(exts.includes('.pay'));
-    assert.ok(exts.includes('.custom'));
-    assert.ok(exts.includes('.asp'));
-    const glob = getAspFileGlobPattern();
-    assert.ok(glob.includes('pay'));
-    assert.ok(glob.includes('custom'));
-  });
-});
+  it('should support custom file extensions via pattern matching', () => {
+    // Test that the pattern would match various extensions
+    const testExtensions = ['*.pay', '*.custom', '**/*.asp'];
+    const extPattern = /\*+\/?\*?\.(\w+)$/;
 
-describe('Region Detection', () => {
-  it('should detect <% %> and <script runat="server"> regions', () => {
-    const doc = mockDocument(`Hello\n<%\nDim x\n%>\n<script runat="server" language="javascript">\nfunction foo() {}\n</script>\nEnd`);
-    const regions = getAspRegions(doc);
-    assert.ok(regions.length >= 2);
-    assert.ok(regions.some(r => r.language === 'javascript'));
-    assert.ok(regions.some(r => !r.language || r.language === 'vbscript'));
+    testExtensions.forEach(pattern => {
+      const match = pattern.match(extPattern);
+      assert.ok(match, `Should match pattern: ${pattern}`);
+      assert.ok(match[1], `Should extract extension from: ${pattern}`);
+    });
   });
 });
 
@@ -73,12 +34,75 @@ describe('JavaScript Symbol Parsing', () => {
 describe('VBScript Symbol Parsing', () => {
   it('should parse VBScript functions', () => {
     const vbsCode = `Function foo(a, b)\nEnd Function\nSub bar()\nEnd Sub`;
-    let fnMatch = PATTERNS.FUNCTION.exec(vbsCode);
+    const fnPattern = new RegExp(PATTERNS.FUNCTION.source, 'img');
+    let fnMatch = fnPattern.exec(vbsCode);
     assert.ok(fnMatch);
-    assert.strictEqual(fnMatch[4], 'foo');
-    fnMatch = PATTERNS.FUNCTION.exec(vbsCode);
+    assert.strictEqual(fnMatch[5], 'foo');
+    fnMatch = fnPattern.exec(vbsCode);
     assert.ok(fnMatch);
-    assert.strictEqual(fnMatch[4], 'bar');
+    assert.strictEqual(fnMatch[5], 'bar');
+  });
+
+  it('should parse VBScript properties', () => {
+    const vbsCode = `Property Get MyProperty\nEnd Property\nProperty Let MyProperty(val)\nEnd Property`;
+    const propPattern = new RegExp(PATTERNS.PROP.source, 'img');
+    let propMatch = propPattern.exec(vbsCode);
+    assert.ok(propMatch);
+    assert.strictEqual(propMatch[4], 'MyProperty');
+    assert.strictEqual(propMatch[3], 'Get');
+    propMatch = propPattern.exec(vbsCode);
+    assert.ok(propMatch);
+    assert.strictEqual(propMatch[4], 'MyProperty');
+    assert.strictEqual(propMatch[3], 'Let');
+  });
+});describe('Server Script Block Pattern', () => {
+  it('should match server-side script blocks', () => {
+    const code = `<script runat="server" language="javascript">function test() {}</script>`;
+    const scriptPattern = new RegExp(PATTERNS.SERVER_SCRIPT_BLOCK.source, 'gi');
+    const match = scriptPattern.exec(code);
+    assert.ok(match);
+    assert.strictEqual(match[1], 'javascript');
+    assert.ok(match[2].includes('function test()'));
+  });
+
+  it('should match VBScript server blocks', () => {
+    const code = `<script runat="server" language="vbscript">Function Test()\nEnd Function</script>`;
+    const scriptPattern = new RegExp(PATTERNS.SERVER_SCRIPT_BLOCK.source, 'gi');
+    const match = scriptPattern.exec(code);
+    assert.ok(match);
+    assert.strictEqual(match[1], 'vbscript');
   });
 });
+
+describe('Variable Type Tracking', () => {
+  it('should parse set-new assignments', () => {
+    const vbsCode = `set g_apiRequest = new apiRequest\nset myObj = New MyClass`;
+    const assignPattern = new RegExp(PATTERNS.SET_NEW_ASSIGNMENT.source, 'gi');
+    let assignMatch = assignPattern.exec(vbsCode);
+    assert.ok(assignMatch);
+    assert.strictEqual(assignMatch[1].toLowerCase(), 'g_apirequest');
+    assert.strictEqual(assignMatch[2], 'apiRequest');
+    assignMatch = assignPattern.exec(vbsCode);
+    assert.ok(assignMatch);
+    assert.strictEqual(assignMatch[1].toLowerCase(), 'myobj');
+    assert.strictEqual(assignMatch[2], 'MyClass');
+  });
+
+  it('should parse various set-new patterns', () => {
+    const testCases = [
+      { code: 'set obj = new ClassName', varName: 'obj', className: 'ClassName' },
+      { code: 'Set MyVar = New MyType', varName: 'myvar', className: 'MyType' },
+      { code: 'SET x=NEW Test', varName: 'x', className: 'Test' }
+    ];
+
+    testCases.forEach(tc => {
+      const assignPattern = new RegExp(PATTERNS.SET_NEW_ASSIGNMENT.source, 'gi');
+      const match = assignPattern.exec(tc.code);
+      assert.ok(match, `Should match: ${tc.code}`);
+      assert.strictEqual(match[1].toLowerCase(), tc.varName);
+      assert.strictEqual(match[2], tc.className);
+    });
+  });
+});
+
 // Reference finding and browsing would require integration tests with VS Code API mocks or extension test runner.

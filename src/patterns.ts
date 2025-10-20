@@ -136,6 +136,15 @@ export const JS_FUNCTION = /\b(function)\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(([^)]*
  */
 export const JS_VARIABLE = /\b(var|let|const)\s+([a-zA-Z_$][a-zA-Z0-9_$]*)/g;
 
+/**
+ * Matches VBScript object instantiation assignments
+ * set g_apiRequest = new apiRequest
+ * Groups:
+ * 1. Variable name
+ * 2. Class name
+ */
+export const SET_NEW_ASSIGNMENT = /\bset\s+([a-z_][a-z0-9_]*)\s*=\s*new\s+([a-z_][a-z0-9_]*)/gi;
+
 /** Matches lines which can be thrown away in informal doc comments like:
  *
  * '**********

@@ -7,10 +7,13 @@ import * as path from "path";
 import { getImportedFiles, includes } from "./includes";
 import { builtInSymbols, output } from "./extension";
 import { getAspRegions, getRegionsInsideRange, positionIsInsideAspRegion, regionIsInsideAspRegion, replaceCharacter } from "./region";
-import { AspDocumentation, AspSymbol, VirtualPath } from "./types";
+import { AspDocumentation, AspSymbol, VirtualPath, VariableTypeInfo } from "./types";
 
 const showVariableSymbols: boolean = workspace.getConfiguration("asp").get<boolean>("showVariableSymbols");
 const showParameterSymbols: boolean = workspace.getConfiguration("asp").get<boolean>("showParameterSymbols");
+
+/** Tracks variable type assignments (e.g., set g_apiRequest = new apiRequest) */
+const variableTypeMap = new Map<string, Map<string, VariableTypeInfo>>();
 
 /**
  * Matches a Function
@@ -54,10 +57,63 @@ export const currentDocSymbols = (docFileName: string) => docSymbols.has(docFile
 	docSymbols.get(docFileName) :
 	new Set<AspSymbol>();
 
+/**
+ * Tracks variable type assignments in a document
+ * e.g., "set g_apiRequest = new apiRequest"
+ */
+function trackVariableTypeAssignments(doc: TextDocument): void {
+	const fileVariableTypes = new Map<string, VariableTypeInfo>();
+	const text = doc.getText();
+	let match: RegExpExecArray | null;
+
+	const assignmentPattern = new RegExp(PATTERNS.SET_NEW_ASSIGNMENT.source, 'gi');
+	while ((match = assignmentPattern.exec(text)) !== null) {
+		const variableName = match[1].toLowerCase();
+		const className = match[2];
+
+		fileVariableTypes.set(variableName, {
+			variableName: match[1],
+			className: className,
+			sourceFile: doc.fileName
+		});
+
+		output.appendLine(`Tracked type: ${variableName} = new ${className} in ${path.basename(doc.fileName)}`);
+	}
+
+	variableTypeMap.set(doc.fileName, fileVariableTypes);
+}
+
+/**
+ * Gets the inferred class name for a variable
+ */
+function getVariableType(doc: TextDocument, variableName: string): string | undefined {
+	const lowerVarName = variableName.toLowerCase();
+
+	// Check current file first
+	const fileTypes = variableTypeMap.get(doc.fileName);
+	if (fileTypes?.has(lowerVarName)) {
+		return fileTypes.get(lowerVarName)?.className;
+	}
+
+	// Check imported/included files
+	const importedFiles = getImportedFiles(doc);
+	for (const [filePath, _] of importedFiles) {
+		const importedTypes = variableTypeMap.get(filePath);
+		if (importedTypes?.has(lowerVarName)) {
+			return importedTypes.get(lowerVarName)?.className;
+		}
+	}
+
+	return undefined;
+}
+
 /** Gets all DocumentSymbols for the given document. */
 async function getSymbolsForDocument(doc: TextDocument, collection: Set<AspSymbol>): Promise<DocumentSymbol[]> {
 
 	output.appendLine(`getSymbolsForDocument: ${doc.uri.fsPath}`);
+
+	// Track variable type assignments for member resolution
+	trackVariableTypeAssignments(doc);
 	// docsScanned.add(doc.uri.fsPath);
   /** The final list of symbols parsed from this document */
   const result: DocumentSymbol[] = [];
@@ -547,10 +603,29 @@ export function getSymbolAtPosition(doc: TextDocument, position: Position): AspS
 
 	const allSymbols = new Set([...builtInSymbols, ...currentDocSymbols(doc.fileName)]);
 
+	// If we have a parent, try to resolve it to a class name via type tracking
+	let inferredClassName: string | undefined;
+	if (parentName) {
+		inferredClassName = getVariableType(doc, parentName);
+		if (inferredClassName) {
+			output.appendLine(`Inferred type: ${parentName} is ${inferredClassName}`);
+		}
+	}
+
 	for(const item of allSymbols) {
 		const symbol = item.symbol;
 
 		if(symbol.name.toLowerCase() !== word.toLowerCase()){
+			continue;
+		}
+
+		// If we inferred a class name from the parent variable, match against it
+		if (inferredClassName && item.parentName) {
+			if (item.parentName.toLowerCase() === inferredClassName.toLowerCase()) {
+				output.appendLine(`Matched member ${word} to class ${inferredClassName} via type tracking`);
+				return item;
+			}
+			// Skip non-matching class members
 			continue;
 		}
 
@@ -560,12 +635,7 @@ export function getSymbolAtPosition(doc: TextDocument, position: Position): AspS
 		}
 
 		// We have a parent name but the candidate doesn't match
-		if(parentName && item.parentName.toLowerCase() != parentName.toLowerCase()) {
-			continue;
-		}
-
-		// We have a parent name but the candidate does not
-		if(parentName && !item.parentName) {
+		if(parentName && item.parentName && item.parentName.toLowerCase() != parentName.toLowerCase()) {
 			continue;
 		}
 
