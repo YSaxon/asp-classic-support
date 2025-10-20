@@ -1,7 +1,7 @@
 {
-	"name": "asp-classic-support",
-	"displayName": "ASP Classic Support",
-	"description": "Includes syntax highlighting, intellisense, and code navigation for VBScript inside Active Server Pages (ASP) files.",
+	"name": "asp-classic-support-improved",
+	"displayName": "ASP Classic Support (with improved code navigation)",
+	"description": "Includes syntax highlighting, intellisense, and improved code navigation for VBScript and JavaScript inside Active Server Pages (ASP) files.",
 	"version": "0.7.0",
 	"publisher": "ysaxon",
 	"icon": "assets/logo.png",
@@ -21,15 +21,15 @@
 		"VBScript"
 	],
 	"bugs": {
-		"url": "https://github.com/zbecknell/asp-classic-support/issues"
+		"url": "https://github.com/YSaxon/asp-classic-support/issues"
 	},
 	"license": "MIT",
 	"main": "./dist/extension",
 	"repository": {
 		"type": "git",
-		"url": "https://github.com/zbecknell/asp-classic-support.git"
+		"url": "https://github.com/YSaxon/asp-classic-support.git"
 	},
-	"homepage": "https://github.com/zbecknell/asp-classic-support",
+	"homepage": "https://github.com/YSaxon/asp-classic-support",
 	"contributes": {
 		"languages": [
 			{
